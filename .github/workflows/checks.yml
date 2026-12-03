@@ -1,0 +1,49 @@
+# Runs Cinema's checks on every push and pull request, inside a throwaway project that has this
+# repo at addons/cinema.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project/addons/cinema
+
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}
+
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          curl -sSL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot/godot
+
+      - name: Make the test project
+        run: |
+          cat > project/project.godot <<'GODOT'
+          config_version=5
+
+          [application]
+
+          config/name="Cinema CI"
+          config/features=PackedStringArray("4.7", "Forward Plus")
+          GODOT
+
+      - name: Import
+        run: ~/godot/godot --headless --path project --import
+
+      - name: Cinema test
+        run: ~/godot/godot --headless --path project --fixed-fps 60 --script res://addons/cinema/test/cinema_test.gd | tee cinema.log && grep -q "CINEMA OK" cinema.log
